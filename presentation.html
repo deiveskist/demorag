@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>RAG: A Professional Guide</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reset.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/theme/moon.css">
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/highlight/monokai.css">
+<style>
+  :root {
+    --accent: #58c4dc;
+    --accent2: #f4a261;
+    --accent3: #2ec27e;
+    --bad: #e63946;
+    --warn: #f4a261;
+    --good: #2ec27e;
+    --card-bg: rgba(255,255,255,0.06);
+    --border: rgba(255,255,255,0.12);
+  }
+  .reveal { font-size: 22px; }
+  .reveal h1 { font-size: 2.2em; color: var(--accent); letter-spacing: -1px; }
+  .reveal h2 { font-size: 1.5em; color: var(--accent); border-bottom: 1px solid var(--border); padding-bottom: 0.2em; margin-bottom: 0.6em; }
+  .reveal h3 { font-size: 1.1em; color: var(--accent2); margin-bottom: 0.4em; }
+  .reveal pre { font-size: 0.72em; border-radius: 8px; box-shadow: 0 4px 20px rgba(0,0,0,0.4); margin: 0.4em 0; }
+  .reveal code.inline { background: rgba(255,255,255,0.1); padding: 1px 6px; border-radius: 4px; font-size: 0.9em; }
+  .reveal section { text-align: left; }
+  .reveal section.center-slide { text-align: center; }
+
+  /* ── Layout helpers ── */
+  .cols { display: grid; gap: 1em; }
+  .cols-2 { grid-template-columns: 1fr 1fr; }
+  .cols-3 { grid-template-columns: 1fr 1fr 1fr; }
+  .cols-60-40 { grid-template-columns: 60% 38%; }
+  .cols-40-60 { grid-template-columns: 40% 58%; }
+
+  /* ── Cards ── */
+  .card { background: var(--card-bg); border: 1px solid var(--border); border-radius: 10px; padding: 0.7em 0.9em; }
+  .card h3 { margin-top: 0; }
+  .card.good  { border-left: 3px solid var(--good); }
+  .card.warn  { border-left: 3px solid var(--warn); }
+  .card.bad   { border-left: 3px solid var(--bad); }
+  .card.blue  { border-left: 3px solid var(--accent); }
+
+  /* ── Tags / badges ── */
+  .badge { display: inline-block; padding: 2px 10px; border-radius: 20px; font-size: 0.72em; font-weight: 600; margin: 2px; vertical-align: middle; }
+  .badge-blue   { background: rgba(88,196,220,0.2); color: var(--accent); border: 1px solid var(--accent); }
+  .badge-green  { background: rgba(46,194,126,0.2); color: var(--good); border: 1px solid var(--good); }
+  .badge-orange { background: rgba(244,162,97,0.2); color: var(--warn); border: 1px solid var(--warn); }
+  .badge-red    { background: rgba(230,57,70,0.2);  color: var(--bad); border: 1px solid var(--bad); }
+
+  /* ── Pipeline diagrams ── */
+  .pipe { display: flex; align-items: center; flex-wrap: wrap; gap: 0.3em; margin: 0.6em 0; }
+  .pipe-box { background: rgba(88,196,220,0.15); border: 1px solid var(--accent); border-radius: 6px; padding: 0.3em 0.7em; font-size: 0.82em; white-space: nowrap; }
+  .pipe-box.hl  { background: rgba(244,162,97,0.2); border-color: var(--accent2); }
+  .pipe-box.grn { background: rgba(46,194,126,0.2); border-color: var(--good); }
+  .pipe-box.red { background: rgba(230,57,70,0.15); border-color: var(--bad); }
+  .arrow { color: rgba(255,255,255,0.4); font-size: 1.1em; }
+
+  /* ── Tables ── */
+  .reveal table { font-size: 0.8em; width: 100%; border-collapse: collapse; }
+  .reveal table th { background: rgba(88,196,220,0.2); color: var(--accent); padding: 0.4em 0.7em; text-align: left; }
+  .reveal table td { padding: 0.35em 0.7em; border-bottom: 1px solid var(--border); }
+  .reveal table tr:last-child td { border-bottom: none; }
+  .reveal table tr:hover td { background: rgba(255,255,255,0.03); }
+
+  /* ── Metric bars ── */
+  .metric-row { display: flex; align-items: center; gap: 0.6em; margin: 0.4em 0; }
+  .metric-label { width: 160px; font-size: 0.82em; color: rgba(255,255,255,0.7); flex-shrink: 0; }
+  .metric-bar-wrap { flex: 1; background: rgba(255,255,255,0.08); border-radius: 4px; height: 14px; overflow: hidden; }
+  .metric-bar { height: 100%; border-radius: 4px; transition: width 1s; }
+  .metric-val { width: 45px; font-size: 0.82em; font-weight: 700; text-align: right; color: var(--accent); }
+
+  /* ── Section title slides ── */
+  .section-title { text-align: center; }
+  .section-title .number { font-size: 4em; color: rgba(88,196,220,0.2); font-weight: 900; line-height: 1; }
+  .section-title h2 { border: none; font-size: 2em; margin-top: 0.1em; }
+  .section-title .subtitle { color: rgba(255,255,255,0.5); font-size: 0.9em; }
+
+  /* ── Formula ── */
+  .formula { background: rgba(0,0,0,0.3); border: 1px solid var(--border); border-radius: 8px; padding: 0.6em 1em; font-family: 'Courier New', monospace; font-size: 0.9em; color: #e8d5b7; margin: 0.4em 0; }
+
+  /* ── Tree / taxonomy ── */
+  .tree { font-family: 'Courier New', monospace; font-size: 0.82em; line-height: 1.8; color: rgba(255,255,255,0.85); }
+  .tree .hl { color: var(--accent); font-weight: 700; }
+  .tree .hl2 { color: var(--accent2); font-weight: 700; }
+
+  /* ── Quote ── */
+  blockquote { background: rgba(255,255,255,0.05); border-left: 3px solid var(--accent); padding: 0.4em 1em; border-radius: 0 6px 6px 0; font-style: normal; font-size: 0.88em; color: rgba(255,255,255,0.75); }
+
+  /* ── Checklist ── */
+  .check-list { list-style: none; padding: 0; margin: 0; }
+  .check-list li { padding: 0.3em 0; padding-left: 1.6em; position: relative; }
+  .check-list li::before { content: '✓'; position: absolute; left: 0; color: var(--good); font-weight: 700; }
+  .check-list li.x::before { content: '✗'; color: var(--bad); }
+  .check-list li.w::before { content: '~'; color: var(--warn); }
+
+  /* ── Misc ── */
+  .small { font-size: 0.78em; color: rgba(255,255,255,0.55); }
+  .mono { font-family: 'Courier New', monospace; }
+  em { color: var(--accent2); font-style: normal; }
+  strong { color: #fff; }
+  .reveal ul { margin-left: 1em; }
+  .reveal li { margin-bottom: 0.3em; line-height: 1.5; }
+  .gap { margin-top: 0.8em; }
+  .center { text-align: center; }
+</style>
+</head>
+<body>
+<div class="reveal">
+<div class="slides">
+
+<!-- ═══════════════════════════════════════════════════════════
+     0. TITLE
+════════════════════════════════════════════════════════════════ -->
+<section class="center-slide" data-background-gradient="radial-gradient(circle at 20% 50%, #0d2b45 0%, #0a1628 60%, #050d1a 100%)">
+  <div style="margin-bottom:0.3em">
+    <span class="badge badge-blue">nomic-embed-text</span>
+    <span class="badge badge-orange">qwen3.5:4b</span>
+    <span class="badge badge-green">Ollama</span>
+    <span class="badge badge-blue">demorag</span>
+  </div>
+  <h1 style="font-size:2.8em; margin-bottom:0.1em">RAG</h1>
+  <h2 style="border:none; color:rgba(255,255,255,0.6); font-size:1.3em; margin-top:0">A Professional Guide</h2>
+  <p style="color:rgba(255,255,255,0.4); margin-top:1.5em; font-size:0.85em">
+    Retrieval-Augmented Generation — All Architectures, Embeddings, Databases &amp; Evaluation
+  </p>
+  <div style="margin-top:2em; font-size:0.75em; color:rgba(255,255,255,0.3)">
+    Navigate with <span class="mono">← →</span> keys &nbsp;·&nbsp; Press <span class="mono">F</span> for full screen &nbsp;·&nbsp; Press <span class="mono">S</span> for speaker notes
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     1. WHAT IS RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <h2>The Problem with LLMs</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="card bad">
+          <h3>Parametric Knowledge Limits</h3>
+          <ul>
+            <li>Knowledge frozen at training cutoff</li>
+            <li>Cannot access private / internal docs</li>
+            <li>No citations — claims are unverifiable</li>
+            <li>Scale-to-accuracy tradeoff</li>
+          </ul>
+        </div>
+        <div class="card bad gap">
+          <h3>Hallucination</h3>
+          <ul>
+            <li>Generates plausible-sounding falsehoods</li>
+            <li>Worse on rare or domain-specific topics</li>
+            <li>Silently wrong — no confidence signal</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>RAG Solution</h3>
+          <p>Augment the LLM with <em>retrieved evidence</em> at inference time. The model only needs to <em>reason over context</em>, not memorize everything.</p>
+          <ul>
+            <li class="check-list" style="list-style:none; padding:0"><li>✓ Always up-to-date corpus</li><li>✓ Citable, verifiable answers</li><li>✓ Works on private documents</li><li>✓ Reduces hallucination rate</li></ul>
+        </div>
+        <div class="small gap" style="text-align:center">
+          Lewis et al., Facebook AI Research, 2020<br>
+          <em>"Retrieval-Augmented Generation for Knowledge-Intensive NLP Tasks"</em>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>RAG: Core Pipeline</h2>
+    <div class="pipe" style="justify-content:center; font-size:1.1em; margin:1em 0">
+      <div class="pipe-box">📄 Documents</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Chunk</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Embed</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box">Vector Store</div>
+    </div>
+    <div style="text-align:center; color:rgba(255,255,255,0.3); font-size:0.8em; margin:-0.3em 0 0.6em">— offline indexing —</div>
+    <div class="pipe" style="justify-content:center; font-size:1.1em; margin:1em 0">
+      <div class="pipe-box grn">❓ Query</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Embed</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Search (top-k)</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Context</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box grn">🤖 LLM</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box grn">✅ Answer</div>
+    </div>
+    <div style="text-align:center; color:rgba(255,255,255,0.3); font-size:0.8em; margin:-0.3em 0 1em">— online inference —</div>
+    <div class="cols cols-3">
+      <div class="card blue"><h3>Retrieve</h3>Find the k most relevant chunks to the query</div>
+      <div class="card blue"><h3>Augment</h3>Inject retrieved chunks into the LLM prompt</div>
+      <div class="card blue"><h3>Generate</h3>LLM reasons over context, not parametric memory</div>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     2. RAG TAXONOMY
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <h2>RAG Architecture Taxonomy</h2>
+  <div class="cols cols-60-40">
+    <div>
+      <div class="tree">
+<span class="hl">Naive RAG</span>  ← baseline<br>
+&nbsp;&nbsp;└── <span class="hl">Advanced RAG</span>  ← better chunking + reranking<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── <span class="hl">Hybrid RAG</span>  ← dense + BM25 + RRF<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── <span class="hl">CRAG</span>  ← self-correcting<br>
+&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;└── <span class="hl">Agentic RAG</span>  ← iterative<br>
+<br>
+<span class="hl2">Graph RAG</span>  ← parallel track (entities)<br>
+<span class="hl2">RAG Evaluation</span>  ← applies to all
+      </div>
+      <div class="small gap">Each layer adds techniques to address the previous layer's weaknesses.</div>
+    </div>
+    <div>
+      <table>
+        <tr><th>Type</th><th>Key Add</th></tr>
+        <tr><td><em>Naive</em></td><td>Baseline</td></tr>
+        <tr><td><em>Advanced</em></td><td>HyDE + rerank</td></tr>
+        <tr><td><em>Hybrid</em></td><td>BM25 + RRF</td></tr>
+        <tr><td><em>CRAG</em></td><td>Eval + fallback</td></tr>
+        <tr><td><em>Agentic</em></td><td>Tool loop</td></tr>
+        <tr><td><em>Graph</em></td><td>KG + communities</td></tr>
+      </table>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     3. EMBEDDINGS
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <!-- 3a: Dense -->
+  <section>
+    <h2>Embeddings — Dense</h2>
+    <div class="cols cols-2">
+      <div>
+        <p>A <em>dense embedding</em> maps text to a fixed-length vector in a semantic space. Texts with similar meaning have <em>similar vectors</em>.</p>
+        <div class="formula">similarity = (A · B) / (|A| × |B|)<br>
+<span style="color:rgba(255,255,255,0.4)"># cosine similarity: angle between vectors</span>
+        </div>
+        <div class="card blue gap">
+          <h3>nomic-embed-text (used in demorag)</h3>
+          <ul>
+            <li>768 dimensions, 8K token context</li>
+            <li>Runs locally via Ollama</li>
+            <li>Competitive with OpenAI ada-002</li>
+            <li>Open weights (Apache 2.0)</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <table>
+          <tr><th>Model</th><th>Dims</th><th>Notes</th></tr>
+          <tr><td><code class="inline">nomic-embed-text</code></td><td>768</td><td>Local, Ollama ✅</td></tr>
+          <tr><td><code class="inline">bge-large-en-v1.5</code></td><td>1024</td><td>Top MTEB score</td></tr>
+          <tr><td><code class="inline">text-embedding-3-large</code></td><td>3072</td><td>OpenAI MRL</td></tr>
+          <tr><td><code class="inline">e5-mistral-7b</code></td><td>4096</td><td>Long context 32K</td></tr>
+          <tr><td><code class="inline">jina-v3</code></td><td>1024</td><td>Multilingual</td></tr>
+        </table>
+        <div class="small gap">Benchmarked on <em>MTEB</em> (Massive Text Embedding Benchmark) — 56 datasets.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3b: Sparse -->
+  <section>
+    <h2>Embeddings — Sparse (BM25)</h2>
+    <div class="cols cols-2">
+      <div>
+        <p>BM25 is a <em>probabilistic ranking function</em> — no neural component, pure term statistics. Still competitive in 2025.</p>
+        <div class="formula">BM25(t, d) = IDF(t) × <br>
+&nbsp;&nbsp;&nbsp;tf(t,d) × (k₁+1)<br>
+&nbsp;&nbsp;————————————————<br>
+&nbsp;&nbsp;tf(t,d) + k₁ × (1 - b + b × |d|/avgdl)<br>
+<br>
+<span style="color:rgba(255,255,255,0.4)"># k₁=1.5  b=0.75</span>
+        </div>
+        <ul>
+          <li><strong>IDF</strong>: rare terms score higher</li>
+          <li><strong>TF saturation</strong>: diminishing returns for repeated terms</li>
+          <li><strong>Length norm</strong>: short precise docs rank above long verbose ones</li>
+        </ul>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>BM25 wins when:</h3>
+          <ul>
+            <li>Exact keyword match matters</li>
+            <li>Product codes / error codes / names</li>
+            <li>Rare domain-specific terms</li>
+            <li>No GPU available (pure Python)</li>
+          </ul>
+        </div>
+        <div class="card bad gap">
+          <h3>BM25 loses when:</h3>
+          <ul>
+            <li>Paraphrase: "car crash" vs "automobile accident"</li>
+            <li>Cross-language queries</li>
+            <li>Conceptual similarity</li>
+          </ul>
+        </div>
+        <div class="small gap">→ Solution: combine both. That's <em>Hybrid RAG</em>.</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- 3c: Hybrid / ColBERT -->
+  <section>
+    <h2>Embeddings — Advanced Types</h2>
+    <div class="cols cols-3">
+      <div class="card blue">
+        <h3>Matryoshka (MRL)</h3>
+        <p>One model, multiple dimensionalities.</p>
+        <pre><code class="python"># OpenAI text-embedding-3-large
+embed(text, dimensions=512)
+embed(text, dimensions=1536)
+embed(text, dimensions=3072)
+# Same model, different accuracy/cost</code></pre>
+        <p class="small">Smaller dims = cheaper storage, slightly lower accuracy.</p>
+      </div>
+      <div class="card blue">
+        <h3>Late Interaction (ColBERT)</h3>
+        <p>Stores <em>per-token</em> embeddings. At query time: MaxSim scoring.</p>
+        <div class="formula" style="font-size:0.75em">Score = Σᵢ maxⱼ(qᵢ · dⱼ)</div>
+        <p class="small">Much higher accuracy than dense. More storage. ColBERTv2 uses compression.</p>
+      </div>
+      <div class="card blue">
+        <h3>Learned Sparse (SPLADE)</h3>
+        <p>Neural model that produces <em>sparse</em> vectors (most dims = 0). Best of both worlds.</p>
+        <ul class="small">
+          <li>SPLADE-v2: strong on BEIR</li>
+          <li>Compatible with inverted indexes</li>
+          <li>Interpretable (non-zero dims ≈ keywords)</li>
+        </ul>
+      </div>
+    </div>
+    <table class="gap">
+      <tr><th>Type</th><th>Storage</th><th>Accuracy</th><th>Speed</th><th>Best for</th></tr>
+      <tr><td>Dense (bi-encoder)</td><td>Low</td><td>Good</td><td>Fast</td><td>General semantic search</td></tr>
+      <tr><td>BM25</td><td>Low</td><td>Good (keywords)</td><td>Very fast</td><td>Exact terms, low resource</td></tr>
+      <tr><td>Hybrid (Dense+BM25)</td><td>Low+Low</td><td><strong>Best overall</strong></td><td>Fast</td><td>Production systems</td></tr>
+      <tr><td>ColBERT</td><td>High</td><td>Highest</td><td>Medium</td><td>High-precision search</td></tr>
+    </table>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     4. CHUNKING
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <h2>Chunking Strategies</h2>
+    <p>How you split documents is one of the <em>highest-impact decisions</em> in RAG. Poor chunks → poor retrieval regardless of model quality.</p>
+    <div class="cols cols-3">
+      <div class="card">
+        <h3>Fixed-size</h3>
+        <div class="badge badge-green">Fastest</div>
+        <p class="small">Split every N chars with overlap. Simple, predictable. Breaks mid-sentence.</p>
+        <pre><code class="python">text[i : i+512]
+# overlap: carry 64 chars
+# into next chunk</code></pre>
+      </div>
+      <div class="card">
+        <h3>Sentence</h3>
+        <div class="badge badge-blue">Coherent</div>
+        <p class="small">Split at sentence boundaries. No mid-sentence breaks. Variable chunk size.</p>
+        <pre><code class="python">re.split(r"(?&lt;=[.!?])\s+",
+         text)</code></pre>
+      </div>
+      <div class="card">
+        <h3>Recursive</h3>
+        <div class="badge badge-blue">Structural</div>
+        <p class="small">Try separators in order: <code class="inline">\n\n</code> → <code class="inline">\n</code> → <code class="inline">. </code> → <code class="inline"> </code></p>
+        <pre><code class="python"># LangChain's approach
+# respects document structure</code></pre>
+      </div>
+    </div>
+    <div class="cols cols-3 gap">
+      <div class="card">
+        <h3>Semantic</h3>
+        <div class="badge badge-orange">Topic-aware</div>
+        <p class="small">Embed sentences. Split where cosine similarity drops below threshold.</p>
+        <pre><code class="python">if cosine(s[i], s[i+1]) &lt; 0.7:
+    # topic change → split here</code></pre>
+      </div>
+      <div class="card">
+        <h3>Parent-Child</h3>
+        <div class="badge badge-orange">Best of both</div>
+        <p class="small">Index small child chunks (256 chars). Return large parent chunks (1024 chars) to LLM.</p>
+        <pre><code class="python">search(child_chunks)   # precise
+return(parent_chunks)  # context</code></pre>
+      </div>
+      <div class="card">
+        <h3>Proposition</h3>
+        <div class="badge badge-red">LLM-required</div>
+        <p class="small">Convert text to atomic facts via LLM. Highest retrieval precision.</p>
+        <pre><code class="python"># "BERT was developed in 2018"
+# "BERT uses MLM pre-training"
+# one claim per chunk</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Chunking — Code Reference</h2>
+    <p class="small">From <code class="inline">shared/chunking.py</code></p>
+    <div class="cols cols-2">
+      <pre><code class="python"># Semantic chunking — split at topic changes
+def semantic_chunks(text, breakpoint_threshold=0.3):
+    sentences = re.split(r"(?&lt;=[.!?])\s+", text)
+    embedder = DenseEmbedder()
+    vecs = embedder.embed_documents(sentences)
+
+    breakpoints = []
+    for i in range(len(sentences) - 1):
+        sim = cosine_similarity(vecs[i], vecs[i+1])
+        if sim &lt; (1.0 - breakpoint_threshold):
+            breakpoints.append(i + 1)  # topic change!
+
+    # Build chunks at breakpoints
+    ...</code></pre>
+      <pre><code class="python"># Parent-child chunking
+def hierarchical_chunks(text,
+        parent_size=1024, child_size=256):
+    parents = fixed_size_chunks(text, parent_size)
+    result = []
+    for p_idx, parent in enumerate(parents):
+        parent_id = f"parent::{p_idx}"
+        children = fixed_size_chunks(
+            parent.text, child_size)
+        for c_idx, child in enumerate(children):
+            result.append(HierarchicalChunk(
+                child_text=child.text,
+                parent_text=parent.text,
+                parent_id=parent_id,
+            ))
+    return result</code></pre>
+    </div>
+    <div class="card blue gap">
+      <strong>Decision guide:</strong>
+      Narrative text (articles, books) → <em>Semantic</em> &nbsp;·&nbsp;
+      Long docs, precision matters → <em>Parent-child</em> &nbsp;·&nbsp;
+      Structured data → <em>Fixed-size</em> &nbsp;·&nbsp;
+      Highest precision → <em>Proposition</em>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     5. VECTOR DATABASES
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <h2>Vector Databases</h2>
+  <div class="cols cols-2">
+    <div>
+      <table>
+        <tr><th>Database</th><th>Self-host</th><th>Hybrid</th><th>Best for</th></tr>
+        <tr><td><strong>Chroma</strong></td><td>✅</td><td>❌</td><td>Dev / demos</td></tr>
+        <tr><td><strong>FAISS</strong></td><td>✅</td><td>❌</td><td>In-process / research</td></tr>
+        <tr><td><strong>Qdrant</strong></td><td>✅</td><td>✅</td><td>Production (Rust perf)</td></tr>
+        <tr><td><strong>Weaviate</strong></td><td>✅</td><td>✅</td><td>Built-in BM25, GraphQL</td></tr>
+        <tr><td><strong>pgvector</strong></td><td>✅</td><td>w/ FTS</td><td>Already on Postgres</td></tr>
+        <tr><td><strong>Milvus</strong></td><td>✅</td><td>✅</td><td>Large scale, enterprise</td></tr>
+        <tr><td><strong>Pinecone</strong></td><td>❌</td><td>✅</td><td>Fully managed</td></tr>
+      </table>
+    </div>
+    <div>
+      <div class="card blue">
+        <h3>HNSW — Hierarchical Navigable Small World</h3>
+        <ul>
+          <li>Builds a multi-layer proximity graph</li>
+          <li>Query: greedy traversal from top layer down</li>
+          <li>Best recall/speed tradeoff for dense vectors</li>
+          <li>Higher memory than IVFFlat</li>
+          <li>Used by: Qdrant, Weaviate, pgvector, FAISS</li>
+        </ul>
+      </div>
+      <div class="card gap">
+        <h3>IVFFlat — Inverted File + Flat quantization</h3>
+        <ul>
+          <li>Partitions vectors into k clusters</li>
+          <li>Search only the nearest clusters</li>
+          <li>Lower memory, slightly lower recall</li>
+          <li>Use for very large corpora where HNSW RAM is prohibitive</li>
+        </ul>
+      </div>
+      <div class="small gap">demorag uses <em>InMemoryStore</em> (brute-force cosine) — upgrade to Qdrant for production.</div>
+    </div>
+  </div>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     6. NAIVE RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">01</div>
+      <h2>Naive RAG</h2>
+      <div class="subtitle">The baseline every other technique improves upon</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Naive RAG — Architecture</h2>
+    <div class="pipe" style="flex-direction:column; align-items:flex-start; gap:0.2em">
+      <div class="pipe-box" style="width:100%">📄 Documents (10 AI/ML documents)</div>
+      <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ fixed_size_chunks(512 chars, 64 overlap)</div>
+      <div class="pipe-box hl" style="width:100%">🧩 Chunks (~20 total)</div>
+      <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ nomic-embed-text → 768-dim vectors</div>
+      <div class="pipe-box hl" style="width:100%">🗄 InMemoryStore (cosine similarity index)</div>
+      <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ Query: embed → cosine → top-3</div>
+      <div class="pipe-box grn" style="width:100%">📋 Context (top-3 chunks concatenated)</div>
+      <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ system prompt + context + question</div>
+      <div class="pipe-box grn" style="width:100%">🤖 qwen3.5:4b → Answer</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Naive RAG — Code</h2>
+    <p class="small">From <code class="inline">naive_rag/naive_rag.py</code></p>
+    <div class="cols cols-2">
+      <pre><code class="python"># 1. Build index
+def build_index(embedder, store):
+    for doc in DOCUMENTS:
+        chunks = fixed_size_chunks(
+            doc["text"],
+            chunk_size=512, overlap=64)
+        texts = [c.text for c in chunks]
+        embeddings = embedder.embed_documents(texts)
+        store.add(texts, embeddings, metadatas)
+
+# 2. Retrieve
+def retrieve(query, embedder, store, top_k=3):
+    query_vec = embedder.embed_query(query)
+    return store.search(query_vec, top_k=top_k)
+</code></pre>
+      <pre><code class="python"># 3. Generate
+SYSTEM = """Answer using ONLY the context.
+If context is insufficient, say so."""
+
+def generate(query, results):
+    context = "\n\n---\n\n".join([
+        f"[{r.metadata['title']}]\n{r.text}"
+        for r in results
+    ])
+    return chat(
+        system=SYSTEM,
+        messages=[{"role": "user",
+          "content": f"Context:\n{context}"
+                   f"\n\nQuestion: {query}"}],
+    )</code></pre>
+    </div>
+  </section>
+
+  <section>
+    <h2>Naive RAG — Failure Modes</h2>
+    <table>
+      <tr><th>Problem</th><th>Symptom</th><th>Fix (see later slides)</th></tr>
+      <tr><td>Poor chunk boundaries</td><td>Retrieved chunk misses key sentence</td><td>Semantic chunking</td></tr>
+      <tr><td>Query-document gap</td><td>Query: "How does X work?" — docs say "X operates by…"</td><td>HyDE</td></tr>
+      <tr><td>All chunks treated equal</td><td>Noisy chunks degrade answers</td><td>Cross-encoder reranking</td></tr>
+      <tr><td>Small chunks → thin context</td><td>LLM can't answer from incomplete info</td><td>Parent-child retrieval</td></tr>
+      <tr><td>Dense-only retrieval</td><td>Misses exact keyword matches (names, codes)</td><td>Hybrid BM25+dense</td></tr>
+      <tr><td>No self-correction</td><td>Returns wrong answer when corpus lacks info</td><td>CRAG + web fallback</td></tr>
+      <tr><td>Single retrieval pass</td><td>Fails on multi-hop questions</td><td>Agentic RAG</td></tr>
+    </table>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     7. ADVANCED RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">02</div>
+      <h2>Advanced RAG</h2>
+      <div class="subtitle">HyDE · Parent-Child · Cross-Encoder Reranking</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Advanced RAG — 3 Stages</h2>
+    <div class="cols cols-3">
+      <div class="card blue">
+        <h3>Pre-retrieval</h3>
+        <p><em>Improve the query</em> before searching</p>
+        <ul>
+          <li>HyDE (Hypothetical Document Embeddings)</li>
+          <li>Query rewriting / expansion</li>
+          <li>Step-back prompting</li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <h3>Retrieval</h3>
+        <p><em>Improve what gets retrieved</em></p>
+        <ul>
+          <li>Semantic chunking</li>
+          <li>Parent-child indexing</li>
+          <li>MMR (diversity)</li>
+          <li>Hybrid search</li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <h3>Post-retrieval</h3>
+        <p><em>Improve retrieved results</em> before generation</p>
+        <ul>
+          <li>Cross-encoder reranking</li>
+          <li>Context compression</li>
+          <li>Selective inclusion</li>
+        </ul>
+      </div>
+    </div>
+    <div class="pipe gap" style="justify-content:center">
+      <div class="pipe-box hl">Query</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">HyDE</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box">Retrieve (top-20)</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Rerank (→top-5)</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box">Parent expand</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box grn">LLM</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>HyDE — Hypothetical Document Embeddings</h2>
+    <div class="cols cols-2">
+      <div>
+        <blockquote>
+          Queries and documents live in different distributions in embedding space.
+          HyDE bridges this by generating a fake document first.
+        </blockquote>
+        <div class="pipe gap" style="flex-direction:column; align-items:flex-start; gap:0.3em">
+          <div class="pipe-box red">❓ Query: "How does HNSW work?"</div>
+          <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ LLM generates hypothetical answer</div>
+          <div class="pipe-box hl">📝 "HNSW builds a hierarchical graph at multiple scales, navigating greedily..."</div>
+          <div style="padding-left:1em; color:rgba(255,255,255,0.3)">↓ embed(hypothesis) — not embed(query)</div>
+          <div class="pipe-box grn">🔍 Vector search with hypothesis embedding</div>
+        </div>
+        <p class="small gap"><strong>Why it works:</strong> even if the hypothesis is factually wrong, its <em>embedding points in the right direction</em> in semantic space.</p>
+      </div>
+      <div>
+        <pre><code class="python"># advanced_rag/advanced_rag.py
+def hyde_embed(query, embedder):
+    # Ask the LLM for a fake document
+    hypothesis = chat(messages=[{
+        "role": "user",
+        "content": (
+            f"Write a 3-4 sentence factual passage"
+            f" answering:\n{query}\n"
+            "Write as if from an authoritative doc."
+        ),
+    }], max_tokens=150)
+
+    # Embed the hypothesis, not the query
+    return embedder.embed_query(hypothesis)</code></pre>
+        <div class="card good gap">
+          <strong>Trade-off:</strong> +1 LLM call (~100ms) for significantly better retrieval on vocabulary-gap queries.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Reranking — Bi-encoder vs Cross-encoder</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="card good">
+          <h3>Bi-encoder (retrieval)</h3>
+          <div class="formula" style="font-size:0.8em">score = embed(query) · embed(doc)</div>
+          <ul>
+            <li>Document embeddings <em>pre-computed</em></li>
+            <li>Query embedded once</li>
+            <li>O(1) per document at query time</li>
+            <li><em>Fast</em> — scales to millions of docs</li>
+          </ul>
+          <p class="small">Weakness: query and document encoded independently — can't see their interaction.</p>
+        </div>
+      </div>
+      <div>
+        <div class="card warn">
+          <h3>Cross-encoder (reranking)</h3>
+          <div class="formula" style="font-size:0.8em">score = encode([query ; doc])</div>
+          <ul>
+            <li>Query + doc encoded <em>together</em></li>
+            <li>Sees full token-level interaction</li>
+            <li>Cannot be pre-computed</li>
+            <li><em>Slow</em> — only use on small candidate set</li>
+          </ul>
+          <p class="small">Strength: much higher accuracy. Typically <em>+10-20% NDCG</em> over bi-encoder.</p>
+        </div>
+      </div>
+    </div>
+    <div class="pipe gap" style="justify-content:center">
+      <div class="pipe-box hl">Bi-encoder → top-20</div>
+      <span class="arrow" style="font-size:1.5em">→</span>
+      <div class="pipe-box hl">Cross-encoder → top-5</div>
+      <span class="arrow" style="font-size:1.5em">→</span>
+      <div class="pipe-box grn">LLM generation</div>
+    </div>
+    <p class="small center">demorag uses LLM-based reranking (score 0-10) since cross-encoder models require sentence-transformers. Same concept.</p>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     8. HYBRID RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">03</div>
+      <h2>Hybrid RAG</h2>
+      <div class="subtitle">Dense + BM25 + RRF + Contextual Retrieval</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Hybrid RAG — Architecture</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="pipe" style="flex-direction:column; align-items:flex-start; gap:0.3em">
+          <div class="pipe-box" style="width:90%">📄 Chunk</div>
+          <div style="padding-left:1em; color:var(--accent)">↓ add_context_header() [LLM]</div>
+          <div class="pipe-box hl" style="width:90%">[Context: This covers BERT training...] chunk text</div>
+          <div style="display:flex; gap:0.5em; width:90%; margin-top:0.3em">
+            <div class="pipe-box hl" style="flex:1; text-align:center">Dense index<br>(FAISS/cosine)</div>
+            <div class="pipe-box hl" style="flex:1; text-align:center">BM25 index<br>(inverted)</div>
+          </div>
+        </div>
+        <div class="pipe gap" style="flex-direction:column; align-items:flex-start; gap:0.3em">
+          <div class="pipe-box grn" style="width:90%">❓ Query</div>
+          <div style="display:flex; gap:0.5em; width:90%; margin-top:0.3em">
+            <div class="pipe-box hl" style="flex:1; text-align:center">Dense<br>rank list</div>
+            <div class="pipe-box hl" style="flex:1; text-align:center">BM25<br>rank list</div>
+          </div>
+          <div style="padding-left:1em; color:var(--accent)">↓ RRF fusion (k=60)</div>
+          <div class="pipe-box grn" style="width:90%">✅ Fused top-k → LLM</div>
+        </div>
+      </div>
+      <div>
+        <pre><code class="python"># hybrid_rag/hybrid_rag.py
+def hybrid_retrieve(query, top_k=5, rrf_k=60):
+    # Dense rankings
+    q_vec = embedder.embed_query(query)
+    dense = dense_store.search(q_vec, top_k=N)
+    dense_ranks = {r.text: i for i,r in enumerate(dense)}
+
+    # Sparse (BM25) rankings
+    bm25_hits = bm25.query(query, top_k=N)
+    sparse_ranks = {all_texts[idx]: rank
+                    for rank, (_, idx) in enumerate(bm25_hits)}
+
+    # RRF fusion
+    rrf = {}
+    for text, rank in dense_ranks.items():
+        rrf[text] = rrf.get(text, 0) + 1/(rrf_k + rank + 1)
+    for text, rank in sparse_ranks.items():
+        rrf[text] = rrf.get(text, 0) + 1/(rrf_k + rank + 1)
+
+    return sorted(rrf.items(), key=lambda x: -x[1])[:top_k]</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>RRF + Contextual Retrieval</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="card blue">
+          <h3>RRF — Reciprocal Rank Fusion</h3>
+          <div class="formula">score(doc) = Σ 1 / (k + rank(doc))</div>
+          <p class="small">k=60 smooths the effect of rank. A doc ranked #1 in one list and #5 in another beats a doc ranked #1 in only one list.</p>
+          <p><strong>Why RRF over linear combination?</strong></p>
+          <ul class="small">
+            <li>No score normalization needed (dense ∈[-1,1], BM25 ∈[0,∞))</li>
+            <li>No α hyperparameter to tune</li>
+            <li>Robust across domains (Cormack et al., 2009)</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>Contextual Retrieval (Anthropic 2024)</h3>
+          <p>Add an LLM-generated context header to each chunk before indexing.</p>
+          <div style="font-size:0.8em; margin:0.5em 0">
+            <div class="card bad" style="margin-bottom:0.4em">
+              <strong>Without:</strong> "It achieves state-of-the-art on 11 benchmarks."<br>
+              <span class="small">What is "it"? Lost without context.</span>
+            </div>
+            <div class="card good">
+              <strong>With:</strong> "[From BERT paper, covering evaluation.] It achieves state-of-the-art on 11 benchmarks."
+            </div>
+          </div>
+          <p class="small"><em>~49% reduction in retrieval failure rate</em> (Anthropic internal benchmark)</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     9. CRAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">04</div>
+      <h2>CRAG</h2>
+      <div class="subtitle">Corrective RAG — Retrieve · Evaluate · Branch · Generate</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>CRAG — State Machine</h2>
+    <div style="text-align:center; margin:0.5em 0">
+      <div class="pipe" style="justify-content:center; margin-bottom:0.5em">
+        <div class="pipe-box grn">Query</div>
+        <span class="arrow">→</span>
+        <div class="pipe-box">Retrieve (top-k)</div>
+        <span class="arrow">→</span>
+        <div class="pipe-box hl">LLM Evaluator<br>score 0-10 each chunk</div>
+      </div>
+      <div class="cols cols-3" style="margin:0.5em 0">
+        <div class="card good" style="text-align:center">
+          <div style="font-size:1.5em">✅</div>
+          <strong>GOOD</strong><br>avg ≥ 7.0
+          <div class="pipe" style="flex-direction:column; align-items:center; margin-top:0.4em; gap:0.2em">
+            <div class="pipe-box grn" style="font-size:0.8em">Refine local context</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box grn" style="font-size:0.8em">Generate</div>
+          </div>
+        </div>
+        <div class="card warn" style="text-align:center">
+          <div style="font-size:1.5em">⚠️</div>
+          <strong>AMBIGUOUS</strong><br>avg 4-7
+          <div class="pipe" style="flex-direction:column; align-items:center; margin-top:0.4em; gap:0.2em">
+            <div class="pipe-box hl" style="font-size:0.8em">Local + Web search</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box hl" style="font-size:0.8em">Generate</div>
+          </div>
+        </div>
+        <div class="card bad" style="text-align:center">
+          <div style="font-size:1.5em">❌</div>
+          <strong>BAD</strong><br>avg ≤ 3.0
+          <div class="pipe" style="flex-direction:column; align-items:center; margin-top:0.4em; gap:0.2em">
+            <div class="pipe-box red" style="font-size:0.8em">Web search only</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box red" style="font-size:0.8em">Generate</div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="small center">Web fallback: Tavily API / DuckDuckGo / Brave Search in production. demorag uses LLM parametric knowledge as demo fallback.</div>
+  </section>
+
+  <section>
+    <h2>CRAG — Code</h2>
+    <p class="small">From <code class="inline">crag/crag.py</code></p>
+    <div class="cols cols-2">
+      <pre><code class="python"># Relevance evaluator
+def evaluate(query, results):
+    scores = []
+    for r in results:
+        raw = chat(messages=[{"role":"user",
+          "content": (
+            f"Query: {query}\nChunk:\n{r.text}\n\n"
+            "Score relevance 0-10. "
+            "Reply: SCORE: &lt;number&gt;"
+          )}], max_tokens=20)
+        m = re.search(r"SCORE:\s*(\d+)", raw)
+        scores.append(float(m.group(1)) if m else 5.0)
+
+    avg = sum(scores) / len(scores)
+    if avg >= 7.0:   quality = Quality.GOOD
+    elif avg <= 3.0: quality = Quality.BAD
+    else:            quality = Quality.AMBIGUOUS
+    return Evaluation(scores, avg, quality)</code></pre>
+      <pre><code class="python"># Knowledge refinement
+def refine(query, results):
+    refined = []
+    for r in results:
+        text = chat(messages=[{"role":"user",
+          "content": (
+            f"Query: {query}\nText:\n{r.text}\n\n"
+            "Remove irrelevant sentences. "
+            "Return only relevant sentences."
+          )}], max_tokens=300)
+        if text.strip():
+            refined.append(text.strip())
+    return refined
+
+# Example output: "BERT was developed at Google AI.
+#  It uses masked language modeling." (3rd
+#  unrelated sentence removed)</code></pre>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     10. AGENTIC RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">05</div>
+      <h2>Agentic RAG</h2>
+      <div class="subtitle">ReAct loop — LLM decides when and what to retrieve</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Agentic RAG — ReAct Loop</h2>
+    <div class="cols cols-60-40">
+      <div>
+        <div class="pipe" style="flex-direction:column; align-items:flex-start; gap:0.3em">
+          <div class="pipe-box grn" style="width:90%">❓ Complex query: "How did LLaMA enable local RAG, and what benchmark evaluates embeddings?"</div>
+          <div style="padding-left:1em; color:var(--accent2)">↓ Thought: complex → decompose first</div>
+          <div class="pipe-box hl" style="width:90%">🔧 decompose_query("...") → Q1, Q2, Q3</div>
+          <div style="padding-left:1em; color:var(--accent2)">↓ Thought: search Q1</div>
+          <div class="pipe-box hl" style="width:90%">🔍 search("LLaMA open-weight local deployment") → Context C1</div>
+          <div style="padding-left:1em; color:var(--accent2)">↓ Thought: search Q2</div>
+          <div class="pipe-box hl" style="width:90%">🔍 search("embedding evaluation benchmark MTEB") → Context C2</div>
+          <div style="padding-left:1em; color:var(--accent2)">↓ Thought: enough context, synthesize</div>
+          <div class="pipe-box grn" style="width:90%">✅ Final answer from C1 + C2</div>
+        </div>
+      </div>
+      <div>
+        <div class="card blue">
+          <h3>Traditional RAG</h3>
+          <ul class="small">
+            <li>Retrieve once</li>
+            <li>Fixed query</li>
+            <li>LLM is passive</li>
+            <li>Fails on multi-hop</li>
+          </ul>
+        </div>
+        <div class="card good gap">
+          <h3>Agentic RAG</h3>
+          <ul class="small">
+            <li>Retrieve N times</li>
+            <li>Dynamic sub-queries</li>
+            <li>LLM drives retrieval</li>
+            <li>Handles multi-hop</li>
+          </ul>
+        </div>
+        <div class="small gap">
+          Multi-hop QA improvement: <em>+20-40% accuracy</em> on HotpotQA vs single-pass retrieval.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Agentic RAG — Tool Use</h2>
+    <p class="small">From <code class="inline">agentic_rag/agentic_rag.py</code></p>
+    <div class="cols cols-2">
+      <pre><code class="python"># Tools the agent can call
+TOOLS = [
+  {"type": "function", "function": {
+    "name": "search",
+    "description": "Search the knowledge base for "
+                   "relevant documents.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "query": {"type": "string"},
+        "top_k": {"type": "integer"}
+      },
+      "required": ["query"]
+    }
+  }},
+  {"type": "function", "function": {
+    "name": "decompose_query",
+    "description": "Break a complex question into "
+                   "2-4 simpler sub-questions.",
+    ...
+  }}
+]</code></pre>
+      <pre><code class="python"># ReAct loop
+def agentic_rag(query, max_iter=6):
+    messages = [{"role":"user","content":query}]
+    tool_calls = []
+    for _ in range(max_iter):
+        # LLM decides: call tool or answer
+        resp = ollama_chat(messages, tools=TOOLS)
+        if not resp["tool_calls"]:
+            return resp["content"]  # final answer!
+
+        # Execute tool calls
+        for tc in resp["tool_calls"]:
+            name = tc["function"]["name"]
+            args = tc["function"]["arguments"]
+            result = execute_tool(name, args)
+            messages.append(tool_result(result))
+        tool_calls.extend(resp["tool_calls"])</code></pre>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     11. GRAPH RAG
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">06</div>
+      <h2>Graph RAG</h2>
+      <div class="subtitle">Knowledge graphs · Community detection · Local &amp; Global search</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Graph RAG — Indexing Pipeline</h2>
+    <div class="pipe" style="justify-content:center; flex-wrap:wrap; margin-bottom:1em">
+      <div class="pipe-box">📄 Documents</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Entity extraction (LLM)</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Relationship extraction (LLM)</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">NetworkX graph</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box hl">Louvain community detection</div>
+      <span class="arrow">→</span>
+      <div class="pipe-box grn">Community summaries (LLM)</div>
+    </div>
+    <div class="cols cols-2">
+      <div>
+        <div class="card blue">
+          <h3>Extracted entities (demorag run)</h3>
+          <pre><code class="json">{
+  "entities": [
+    {"name": "BERT",
+     "type": "MODEL",
+     "description": "Bidirectional encoder from Google"},
+    {"name": "Google AI Language",
+     "type": "ORGANIZATION",
+     "description": "Google research team"},
+    {"name": "masked language modeling",
+     "type": "TECHNIQUE",
+     "description": "Pre-training objective"}
+  ],
+  "relationships": [
+    {"source": "BERT",
+     "target": "Google AI Language",
+     "relation": "DEVELOPED_BY"}
+  ]
+}</code></pre>
+        </div>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>Actual results from demorag</h3>
+          <table>
+            <tr><th>Metric</th><th>Value</th></tr>
+            <tr><td>Nodes (entities)</td><td>25</td></tr>
+            <tr><td>Edges (relationships)</td><td>13</td></tr>
+            <tr><td>Communities</td><td>12</td></tr>
+          </table>
+        </div>
+        <div class="small gap">Communities found: LLM architectures cluster, Vector search cluster, RAG systems cluster, Embeddings cluster, etc.</div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Graph RAG — Local vs Global Search</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="card blue">
+          <h3>Local Search (entity-focused)</h3>
+          <div class="pipe" style="flex-direction:column; gap:0.2em">
+            <div class="pipe-box grn" style="font-size:0.85em">Query: "Who developed BERT?"</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box hl" style="font-size:0.85em">Find "BERT" in entity list</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box hl" style="font-size:0.85em">Traverse 2-hop neighbors: Google AI Language, MLM, NSP...</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box grn" style="font-size:0.85em">Generate from neighborhood</div>
+          </div>
+          <p class="small gap">Best for: entity-specific queries, relationship traversal.</p>
+        </div>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>Global Search (thematic)</h3>
+          <div class="pipe" style="flex-direction:column; gap:0.2em">
+            <div class="pipe-box grn" style="font-size:0.85em">Query: "Main themes in this corpus?"</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box hl" style="font-size:0.85em">Load all community summaries</div>
+            <span class="arrow">↓</span>
+            <div class="pipe-box grn" style="font-size:0.85em">Generate synthesis across all communities</div>
+          </div>
+          <p class="small gap">Best for: broad thematic questions that no single chunk can answer. Naive RAG fails here.</p>
+        </div>
+        <div class="card warn gap">
+          <h3>Louvain Algorithm</h3>
+          <p class="small">Finds communities by maximizing modularity. Groups nodes more connected to each other than to the rest of the graph.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     12. RAG EVALUATION
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <div class="section-title">
+      <div class="number">07</div>
+      <h2>RAG Evaluation</h2>
+      <div class="subtitle">Faithfulness · Answer Relevancy · Context Precision · Context Recall</div>
+    </div>
+  </section>
+
+  <section>
+    <h2>The Evaluation Triad</h2>
+    <div class="cols cols-3">
+      <div class="card blue" style="text-align:center">
+        <div style="font-size:2em">📋</div>
+        <h3>Faithfulness</h3>
+        <p>Are all answer claims grounded in the retrieved context?</p>
+        <div class="formula">score = supported_claims / total_claims</div>
+        <p class="small">Catches hallucination. Score 1.0 = no fabrication.</p>
+      </div>
+      <div class="card blue" style="text-align:center">
+        <div style="font-size:2em">🎯</div>
+        <h3>Answer Relevancy</h3>
+        <p>Does the answer actually address the question asked?</p>
+        <div class="formula">score = cosine(generated_q, original_q)</div>
+        <p class="small">Generate questions from answer, compare to original.</p>
+      </div>
+      <div class="card blue" style="text-align:center">
+        <div style="font-size:2em">🔍</div>
+        <h3>Context Metrics</h3>
+        <p><strong>Precision:</strong> Are retrieved chunks relevant? (MAP)<br><strong>Recall:</strong> Does context cover ground truth?</p>
+        <p class="small">Precision: quality of retrieval. Recall: completeness of retrieval.</p>
+      </div>
+    </div>
+    <div class="card gap" style="text-align:center">
+      <strong>All 4 metrics use <em>LLM-as-judge</em></strong> — no human annotations needed.
+      Cost: ~25-30 LLM calls per query. For production: consider ARES (fine-tunes a small judge model).
+    </div>
+  </section>
+
+  <section>
+    <h2>Evaluation — Code + Real Results</h2>
+    <div class="cols cols-40-60">
+      <div>
+        <pre><code class="python"># rag_evaluation/evaluation.py
+# Faithfulness: decompose → judge each claim
+claims = llm_decompose(answer)
+for claim in claims:
+    supported = judge_yes_no(
+        f"Context:\n{context}\n\n"
+        f"Claim: {claim}\n\n"
+        "Is this fully supported?"
+    )
+# score = supported / total
+
+# Answer Relevancy: generate Qs from answer
+gen_qs = llm_generate_questions(answer)
+sims = [cosine(embed(q), embed(original_q))
+        for q in gen_qs]
+# score = mean(sims)</code></pre>
+        <div class="small gap">From actual demorag run (naive RAG, 3 queries)</div>
+      </div>
+      <div>
+        <h3 style="margin-top:0.3em">Actual Results — Naive RAG</h3>
+        <div class="metric-row">
+          <span class="metric-label">Faithfulness</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:100%; background:var(--good)"></div></div>
+          <span class="metric-val">1.000</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Answer Relevancy</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:76.5%; background:var(--accent)"></div></div>
+          <span class="metric-val">0.765</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Context Precision</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:66.7%; background:var(--warn)"></div></div>
+          <span class="metric-val">0.667</span>
+        </div>
+        <div class="metric-row">
+          <span class="metric-label">Context Recall</span>
+          <div class="metric-bar-wrap"><div class="metric-bar" style="width:100%; background:var(--good)"></div></div>
+          <span class="metric-val">1.000</span>
+        </div>
+        <table class="gap" style="font-size:0.75em">
+          <tr><th>Score</th><th>Grade</th></tr>
+          <tr><td>&gt; 0.85</td><td><span style="color:var(--good)">Excellent</span></td></tr>
+          <tr><td>0.70 - 0.85</td><td><span style="color:var(--accent)">Good</span></td></tr>
+          <tr><td>0.55 - 0.70</td><td><span style="color:var(--warn)">Fair</span></td></tr>
+          <tr><td>&lt; 0.55</td><td><span style="color:var(--bad)">Poor</span></td></tr>
+        </table>
+      </div>
+    </div>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     13. PRODUCTION
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <h2>Production — Latency Budget</h2>
+    <div class="cols cols-2">
+      <div>
+        <table>
+          <tr><th>Stage</th><th>Latency</th><th>Notes</th></tr>
+          <tr><td>Embed query</td><td>~20ms</td><td>Batch if multiple queries</td></tr>
+          <tr><td>Vector search</td><td>~50ms</td><td>HNSW, pre-indexed</td></tr>
+          <tr><td>Reranking</td><td>~100ms</td><td>Can parallelize with generation</td></tr>
+          <tr><td>LLM inference</td><td>~600ms</td><td>Varies by model + tokens</td></tr>
+          <tr><td>Overhead</td><td>~50ms</td><td>Network, serialization</td></tr>
+          <tr><td><strong>Total</strong></td><td><strong>~820ms</strong></td><td></td></tr>
+        </table>
+        <div class="small gap">Reranking is often the bottleneck — cache hot queries or run async.</div>
+      </div>
+      <div>
+        <div class="card blue">
+          <h3>Caching Strategies</h3>
+          <ul>
+            <li><strong>Query cache:</strong> cache embeddings for identical queries</li>
+            <li><strong>Result cache:</strong> cache retrieved doc IDs (semantic threshold)</li>
+            <li><strong>LLM cache:</strong> exact-match or semantic cache (GPTCache)</li>
+          </ul>
+        </div>
+        <div class="card gap">
+          <h3>At Scale</h3>
+          <ul>
+            <li>Chunk + embed asynchronously at ingest</li>
+            <li>Incremental index updates (not full re-index)</li>
+            <li>INT8 quantized HNSW: 4-8× memory reduction</li>
+            <li>Cohere binary embeddings: 32× compression, ~95% recall</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <h2>Production — Cost Optimization</h2>
+    <div class="cols cols-3">
+      <div class="card good">
+        <h3>Model Tiers</h3>
+        <ul>
+          <li>Small model for initial retrieval embedding</li>
+          <li>Large model only for reranking</li>
+          <li>Haiku/small for evaluation, Opus for generation</li>
+        </ul>
+      </div>
+      <div class="card blue">
+        <h3>Prompt Caching</h3>
+        <ul>
+          <li>Cache system prompt (never changes)</li>
+          <li>Cache large context headers (Contextual Retrieval)</li>
+          <li>Anthropic: cache read = 10× cheaper than input</li>
+        </ul>
+      </div>
+      <div class="card warn">
+        <h3>Vector Compression</h3>
+        <ul>
+          <li>MRL: use 512 dims instead of 3072</li>
+          <li>Product quantization: 4-32× compression</li>
+          <li>Binary quantization (Cohere): 1-bit per dim</li>
+        </ul>
+      </div>
+    </div>
+    <table class="gap">
+      <tr><th>Scenario</th><th>Stack</th></tr>
+      <tr><td>Local / no cloud</td><td>Ollama + nomic-embed-text + qwen3.5 + Chroma</td></tr>
+      <tr><td>Startup / small scale</td><td>OpenAI embeddings + Qdrant Cloud + Claude Haiku</td></tr>
+      <tr><td>Enterprise / high scale</td><td>BGE embeddings + Milvus + Claude Opus + Cohere Rerank</td></tr>
+      <tr><td>Postgres shop</td><td>pgvector + BM25 via tsvector + any LLM API</td></tr>
+    </table>
+  </section>
+</section>
+
+<!-- ═══════════════════════════════════════════════════════════
+     14. SUMMARY
+════════════════════════════════════════════════════════════════ -->
+<section>
+  <section>
+    <h2>When to Use Which RAG Type</h2>
+    <table>
+      <tr><th>Use Case</th><th>Best Architecture</th><th>Key Reason</th></tr>
+      <tr><td>Simple Q&amp;A, prototype</td><td><em>Naive RAG</em></td><td>Fast to build, good baseline</td></tr>
+      <tr><td>Production Q&amp;A</td><td><em>Advanced RAG</em></td><td>Reranking + parent-child covers most cases</td></tr>
+      <tr><td>Mixed keyword + semantic</td><td><em>Hybrid RAG</em></td><td>BM25 covers what dense misses</td></tr>
+      <tr><td>Uncertain corpus coverage</td><td><em>CRAG</em></td><td>Web fallback when local fails</td></tr>
+      <tr><td>Multi-hop / research queries</td><td><em>Agentic RAG</em></td><td>Iterative retrieval until satisfied</td></tr>
+      <tr><td>Entity relationships / themes</td><td><em>Graph RAG</em></td><td>Graph traversal beats chunk retrieval</td></tr>
+      <tr><td>Measuring any RAG system</td><td><em>Evaluation</em></td><td>Can't improve what you can't measure</td></tr>
+    </table>
+  </section>
+
+  <section>
+    <h2>Key Papers &amp; Resources</h2>
+    <div class="cols cols-2">
+      <div>
+        <div class="card blue">
+          <h3>Foundational Papers</h3>
+          <ul class="small">
+            <li><strong>RAG</strong> — Lewis et al., Facebook AI, 2020 (arxiv:2005.11401)</li>
+            <li><strong>HyDE</strong> — Gao et al., 2022 (arxiv:2212.10496)</li>
+            <li><strong>Self-RAG</strong> — Asai et al., 2023 (arxiv:2310.11511)</li>
+            <li><strong>CRAG</strong> — Yan et al., 2024 (arxiv:2401.15884)</li>
+            <li><strong>Graph RAG</strong> — Edge et al., Microsoft, 2024 (arxiv:2404.16130)</li>
+            <li><strong>RAPTOR</strong> — Sarthi et al., 2024 (arxiv:2401.18059)</li>
+            <li><strong>Contextual Retrieval</strong> — Anthropic, 2024</li>
+          </ul>
+        </div>
+      </div>
+      <div>
+        <div class="card good">
+          <h3>demorag Project</h3>
+          <div class="mono small" style="margin-bottom:0.6em">~/Workspace/Learn/demorag/</div>
+          <ul class="small">
+            <li><code class="inline">naive_rag/naive_rag.py</code></li>
+            <li><code class="inline">advanced_rag/advanced_rag.py</code></li>
+            <li><code class="inline">hybrid_rag/hybrid_rag.py</code></li>
+            <li><code class="inline">crag/crag.py</code></li>
+            <li><code class="inline">agentic_rag/agentic_rag.py</code></li>
+            <li><code class="inline">graph_rag/graph_rag.py</code></li>
+            <li><code class="inline">rag_evaluation/evaluation.py</code></li>
+          </ul>
+          <div class="gap">
+            <span class="badge badge-blue">nomic-embed-text</span>
+            <span class="badge badge-orange">qwen3.5:4b</span>
+            <span class="badge badge-green">Ollama · 100% local</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Final slide -->
+  <section class="center-slide" data-background-gradient="radial-gradient(circle at 20% 50%, #0d2b45 0%, #0a1628 60%, #050d1a 100%)">
+    <h1 style="font-size:2.5em; margin-bottom:0.2em">You now know RAG.</h1>
+    <p style="color:rgba(255,255,255,0.5); font-size:1em; margin-bottom:2em">From the original 2020 paper to Agentic and Graph RAG.</p>
+    <div class="cols cols-3" style="text-align:left; font-size:0.85em">
+      <div class="card blue">
+        <strong>Build it</strong><br>
+        <span class="small">Run any demo:<br><code class="inline">python naive_rag/naive_rag.py</code></span>
+      </div>
+      <div class="card blue">
+        <strong>Measure it</strong><br>
+        <span class="small">Run evaluation:<br><code class="inline">python rag_evaluation/evaluation.py</code></span>
+      </div>
+      <div class="card blue">
+        <strong>Improve it</strong><br>
+        <span class="small">Add hybrid search, then reranking, then CRAG. Measure at each step.</span>
+      </div>
+    </div>
+  </section>
+</section>
+
+</div><!-- /slides -->
+</div><!-- /reveal -->
+
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/dist/reveal.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/highlight/highlight.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/reveal.js@5.1.0/plugin/notes/notes.js"></script>
+<script>
+Reveal.initialize({
+  hash: true,
+  slideNumber: 'c/t',
+  transition: 'slide',
+  transitionSpeed: 'fast',
+  backgroundTransition: 'fade',
+  width: 1200,
+  height: 700,
+  margin: 0.04,
+  minScale: 0.2,
+  maxScale: 2.0,
+  plugins: [ RevealHighlight, RevealNotes ],
+  highlight: {
+    highlightOnLoad: true,
+    beforeHighlight: (hljs) => {},
+  },
+});
+</script>
+</body>
+</html>

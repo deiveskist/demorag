@@ -1,0 +1,22 @@
+# HTTP (Ollama API calls)
+httpx>=0.27.0
+
+# Sparse retrieval
+rank-bm25>=0.2.2
+
+# Numerics
+numpy>=1.26.0
+scikit-learn>=1.4.0
+
+# Vector store (optional FAISS)
+faiss-cpu>=1.8.0
+
+# Graph RAG
+networkx>=3.3
+python-louvain>=0.16   # optional — falls back to connected components
+
+# UI
+rich>=13.7.0
+
+# Utilities
+pydantic>=2.7.0
