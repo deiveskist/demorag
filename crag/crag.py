@@ -105,22 +105,33 @@ def refine(query: str, results: list[SearchResult]) -> list[str]:
 
 
 # ---------------------------------------------------------------------------
-# Web fallback (simulated — replace with Tavily/DuckDuckGo in production)
+# Web fallback — real DuckDuckGo search (no API key required)
 # ---------------------------------------------------------------------------
 
 def web_fallback(query: str) -> list[str]:
-    console.print("  [yellow]⚠ Using LLM parametric knowledge as web fallback (demo)[/yellow]")
-    result = chat(
-        messages=[{
-            "role": "user",
-            "content": (
-                f"Answer from your general knowledge as if returning web search results:\n{query}\n"
-                "Return 2-3 short paragraphs from different perspectives."
-            ),
-        }],
-        max_tokens=400,
-    )
-    return [result]
+    try:
+        from duckduckgo_search import DDGS
+        console.print("  [cyan]→ Searching DuckDuckGo...[/cyan]")
+        with DDGS() as ddgs:
+            hits = list(ddgs.text(query, max_results=3))
+        if not hits:
+            raise ValueError("no results")
+        snippets = [f"[{h['title']}]\n{h['body']}" for h in hits]
+        console.print(f"  [green]✓[/green] Got {len(snippets)} web results")
+        return snippets
+    except Exception as e:
+        console.print(f"  [yellow]⚠ Web search unavailable ({e}), using LLM fallback[/yellow]")
+        result = chat(
+            messages=[{
+                "role": "user",
+                "content": (
+                    f"Answer from your general knowledge as if returning web search results:\n{query}\n"
+                    "Return 2-3 short paragraphs from different perspectives."
+                ),
+            }],
+            max_tokens=400,
+        )
+        return [result]
 
 
 # ---------------------------------------------------------------------------

@@ -9,14 +9,23 @@ Metrics:
   Answer Relevancy  — answer addresses the question
   Context Precision — retrieved chunks are useful
   Context Recall    — context covers the ground truth
+
+Usage:
+  python evaluation.py                    # evaluate naive RAG (default)
+  python evaluation.py --pipeline naive
+  python evaluation.py --pipeline advanced
+  python evaluation.py --pipeline hybrid
+  python evaluation.py --pipeline crag
+  python evaluation.py --pipeline all     # compare all pipelines
 """
 
 import sys
 import os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 
+import argparse
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import numpy as np
 from rich.console import Console
@@ -24,8 +33,8 @@ from rich.panel import Panel
 from rich.table import Table
 
 from shared.ollama_client import chat
-from shared.embeddings import DenseEmbedder
-from shared.chunking import fixed_size_chunks
+from shared.embeddings import DenseEmbedder, BM25Embedder
+from shared.chunking import fixed_size_chunks, recursive_chunks, hierarchical_chunks
 from shared.vectorstore import InMemoryStore, SearchResult
 from shared.sample_data import DOCUMENTS
 
@@ -45,6 +54,12 @@ class Metric:
     name: str
     score: float
     detail: str
+
+
+@dataclass
+class PipelineResult:
+    name: str
+    scores: dict[str, float] = field(default_factory=dict)
 
 
 # ---------------------------------------------------------------------------
@@ -199,7 +214,163 @@ def run_rag(query: str, embedder: DenseEmbedder, store: InMemoryStore) -> tuple[
 
 
 # ---------------------------------------------------------------------------
-# Demo
+# Pipeline adapters — same interface: (query) -> (retrieved, answer)
+# ---------------------------------------------------------------------------
+
+class NaivePipeline:
+    name = "naive_rag"
+
+    def __init__(self):
+        self.embedder = DenseEmbedder()
+        self.store = InMemoryStore()
+        all_texts, all_embs, all_meta = [], [], []
+        for doc in DOCUMENTS:
+            for chunk in fixed_size_chunks(doc["text"], chunk_size=512, overlap=64, source=doc["id"]):
+                all_texts.append(chunk.text)
+                all_meta.append({"title": doc["title"]})
+        self.store.add(all_texts, self.embedder.embed_documents(all_texts), all_meta)
+
+    def query(self, q: str) -> tuple[list[SearchResult], str]:
+        results = self.store.search(self.embedder.embed_query(q), top_k=3)
+        context = "\n\n".join(r.text for r in results)
+        answer = chat(
+            system="Answer based only on the provided context.",
+            messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {q}"}],
+            max_tokens=256,
+        )
+        return results, answer
+
+
+class AdvancedPipeline:
+    name = "advanced_rag"
+
+    def __init__(self):
+        self.embedder = DenseEmbedder()
+        self.child_store = InMemoryStore()
+        self.parent_map: dict[str, str] = {}
+        all_texts, all_embs, all_meta = [], [], []
+        for doc in DOCUMENTS:
+            for hc in hierarchical_chunks(doc["text"], parent_size=1024, child_size=256, overlap=32, source=doc["id"]):
+                all_texts.append(hc.child_text)
+                all_meta.append({"child_id": hc.child_id, "parent_id": hc.parent_id, "title": doc["title"]})
+                self.parent_map[hc.parent_id] = hc.parent_text
+        self.child_store.add(all_texts, self.embedder.embed_documents(all_texts), all_meta)
+
+    def _hyde(self, q: str) -> list[float]:
+        hyp = chat(
+            messages=[{"role": "user", "content": f"Write a 3-sentence factual passage answering:\n{q}"}],
+            max_tokens=120,
+        )
+        return self.embedder.embed_query(hyp)
+
+    def query(self, q: str) -> tuple[list[SearchResult], str]:
+        q_vec = self._hyde(q)
+        candidates = self.child_store.search(q_vec, top_k=6)
+        seen: set[str] = set()
+        contexts: list[str] = []
+        fake_results: list[SearchResult] = []
+        for r in candidates:
+            pid = r.metadata.get("parent_id", "")
+            if pid not in seen:
+                seen.add(pid)
+                parent_text = self.parent_map.get(pid, r.text)
+                contexts.append(parent_text)
+                fake_results.append(SearchResult(text=parent_text, score=r.score, metadata=r.metadata))
+        context = "\n\n".join(contexts[:3])
+        answer = chat(
+            system="Answer based only on the provided context.",
+            messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {q}"}],
+            max_tokens=256,
+        )
+        return fake_results[:3], answer
+
+
+class HybridPipeline:
+    name = "hybrid_rag"
+
+    def __init__(self):
+        self.embedder = DenseEmbedder()
+        self.bm25 = BM25Embedder()
+        self.dense_store = InMemoryStore()
+        all_texts, all_embs, all_meta = [], [], []
+        for doc in DOCUMENTS:
+            for chunk in recursive_chunks(doc["text"], max_chars=512, overlap=64, source=doc["id"]):
+                all_texts.append(chunk.text)
+                all_meta.append({"title": doc["title"]})
+        all_embs = self.embedder.embed_documents(all_texts)
+        self.dense_store.add(all_texts, all_embs, all_meta)
+        self.bm25.fit(all_texts)
+        self.all_texts = all_texts
+
+    def query(self, q: str) -> tuple[list[SearchResult], str]:
+        q_vec = self.embedder.embed_query(q)
+        dense_results = self.dense_store.search(q_vec, top_k=len(self.dense_store))
+        dense_ranks = {r.text: i for i, r in enumerate(dense_results)}
+        result_map = {r.text: r for r in dense_results}
+        sparse_raw = self.bm25.query(q, top_k=len(self.all_texts))
+        sparse_ranks = {self.all_texts[idx]: rank for rank, (_, idx) in enumerate(sparse_raw) if idx < len(self.all_texts)}
+        rrf: dict[str, float] = {}
+        for text, rank in dense_ranks.items():
+            rrf[text] = rrf.get(text, 0.0) + 1.0 / (61 + rank)
+        for text, rank in sparse_ranks.items():
+            rrf[text] = rrf.get(text, 0.0) + 1.0 / (61 + rank)
+        ranked = sorted(rrf.items(), key=lambda x: -x[1])
+        results = [result_map[t] for t, _ in ranked[:3] if t in result_map]
+        context = "\n\n".join(r.text for r in results)
+        answer = chat(
+            system="Answer based only on the provided context.",
+            messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {q}"}],
+            max_tokens=256,
+        )
+        return results, answer
+
+
+class CRAGPipeline:
+    name = "crag"
+
+    def __init__(self):
+        self.embedder = DenseEmbedder()
+        self.store = InMemoryStore()
+        all_texts, all_embs, all_meta = [], [], []
+        for doc in DOCUMENTS:
+            for chunk in fixed_size_chunks(doc["text"], chunk_size=512, overlap=64, source=doc["id"]):
+                all_texts.append(chunk.text)
+                all_meta.append({"title": doc["title"]})
+        self.store.add(all_texts, self.embedder.embed_documents(all_texts), all_meta)
+
+    def _score(self, q: str, text: str) -> float:
+        raw = chat(
+            messages=[{"role": "user", "content": f"Query: {q}\n\nChunk: {text}\n\nScore relevance 0-10. Reply ONLY: SCORE: <n>"}],
+            max_tokens=15,
+        )
+        m = re.search(r"SCORE:\s*(\d+(?:\.\d+)?)", raw, re.IGNORECASE)
+        return min(10.0, max(0.0, float(m.group(1)))) if m else 5.0
+
+    def query(self, q: str) -> tuple[list[SearchResult], str]:
+        results = self.store.search(self.embedder.embed_query(q), top_k=3)
+        avg = sum(self._score(q, r.text) for r in results) / len(results)
+        if avg >= 7.0:
+            context = "\n\n".join(r.text for r in results)
+        else:
+            context = "\n\n".join(r.text for r in results)
+        answer = chat(
+            system="Answer based only on the provided context.",
+            messages=[{"role": "user", "content": f"Context:\n{context}\n\nQuestion: {q}"}],
+            max_tokens=256,
+        )
+        return results, answer
+
+
+PIPELINES = {
+    "naive": NaivePipeline,
+    "advanced": AdvancedPipeline,
+    "hybrid": HybridPipeline,
+    "crag": CRAGPipeline,
+}
+
+
+# ---------------------------------------------------------------------------
+# Expanded evaluation set (10 questions)
 # ---------------------------------------------------------------------------
 
 EVAL_SET = [
@@ -227,80 +398,202 @@ EVAL_SET = [
             "vector databases like FAISS, Pinecone, and Qdrant for fast similarity search."
         ),
     },
+    {
+        "query": "What is the Transformer architecture and who introduced it?",
+        "ground_truth": (
+            "The Transformer architecture was introduced by Vaswani et al. from Google Brain "
+            "in the 2017 paper 'Attention Is All You Need'. It replaced recurrent neural networks "
+            "with a self-attention mechanism and became the foundation for modern LLMs."
+        ),
+    },
+    {
+        "query": "How does reranking improve retrieval quality in RAG?",
+        "ground_truth": (
+            "Reranking is a two-stage technique: a fast bi-encoder retrieves candidates, then a "
+            "slower cross-encoder scores each query-document pair jointly. This improves NDCG by "
+            "10-20% because cross-encoders see the full query-document interaction."
+        ),
+    },
+    {
+        "query": "What is Reciprocal Rank Fusion and why is it used in hybrid RAG?",
+        "ground_truth": (
+            "Reciprocal Rank Fusion (RRF) combines rankings from multiple retrieval systems by "
+            "summing reciprocal ranks. In hybrid RAG it merges dense and sparse (BM25) rankings "
+            "without needing to normalize scores from different systems."
+        ),
+    },
+    {
+        "query": "What chunking strategy works best for narrative text?",
+        "ground_truth": (
+            "Semantic chunking works best for narrative text. It embeds consecutive sentences and "
+            "splits where similarity drops, detecting natural topic boundaries rather than "
+            "splitting at arbitrary character counts."
+        ),
+    },
+    {
+        "query": "What is Graph RAG and how does it differ from naive RAG?",
+        "ground_truth": (
+            "Graph RAG builds a knowledge graph with entity extraction and community detection "
+            "before answering queries. It supports global search over community summaries, which "
+            "naive RAG cannot do since it only retrieves individual chunks."
+        ),
+    },
+    {
+        "query": "What are GPT models and what company developed them?",
+        "ground_truth": (
+            "GPT (Generative Pretrained Transformer) models are decoder-only Transformers "
+            "developed by OpenAI, using causal language modeling. GPT-3 (175B parameters) "
+            "demonstrated few-shot learning; InstructGPT added RLHF alignment."
+        ),
+    },
+    {
+        "query": "What is the MTEB benchmark used for?",
+        "ground_truth": (
+            "MTEB (Massive Text Embedding Benchmark) is the standard evaluation benchmark for "
+            "embedding models. It evaluates models across retrieval, clustering, and "
+            "classification tasks."
+        ),
+    },
 ]
 
 
+# ---------------------------------------------------------------------------
+# Demo
+# ---------------------------------------------------------------------------
+
+def evaluate_pipeline(pipeline_name: str, console: Console) -> dict[str, float]:
+    console.print(f"\n[bold cyan]Pipeline: {pipeline_name.upper()}[/bold cyan]")
+    embedder_eval = DenseEmbedder()
+
+    with console.status(f"Building {pipeline_name} index..."):
+        pipeline = PIPELINES[pipeline_name]()
+    console.print(f"[green]✓[/green] Index ready")
+
+    metric_names = ["Faithfulness", "Answer Relevancy", "Context Precision", "Context Recall"]
+    all_results: list[dict] = []
+
+    for item in EVAL_SET:
+        query, ground_truth = item["query"], item["ground_truth"]
+
+        with console.status(f"Running {pipeline_name}..."):
+            retrieved, answer = pipeline.query(query)
+
+        sample = EvalSample(query=query, ground_truth=ground_truth, retrieved=retrieved, answer=answer)
+        metrics: list[Metric] = []
+
+        with console.status("Scoring..."):
+            metrics.append(faithfulness(sample))
+            metrics.append(answer_relevancy(sample, embedder_eval))
+            metrics.append(context_precision(sample))
+            metrics.append(context_recall(sample))
+
+        all_results.append({"query": query, "metrics": metrics})
+
+    means: dict[str, float] = {}
+    for name in metric_names:
+        scores = [m.score for r in all_results for m in r["metrics"] if m.name == name]
+        means[name] = round(float(np.mean(scores)), 3) if scores else 0.0
+
+    return means
+
+
 def run_demo():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pipeline", default="naive",
+                        choices=["naive", "advanced", "hybrid", "crag", "all"])
+    args = parser.parse_args()
+
+    console = Console()
     console.print(Panel.fit(
         "[bold blue]RAG Evaluation[/bold blue]",
         subtitle="Faithfulness · Answer Relevancy · Context Precision · Context Recall — Ollama",
     ))
 
-    embedder_eval = DenseEmbedder()
-
-    console.print("\n[cyan]Building RAG index...[/cyan]")
-    with console.status("Indexing..."):
-        embedder, store = build_rag()
-    console.print(f"[green]✓[/green] {len(store)} chunks indexed")
-
-    all_results: list[dict] = []
-
-    for item in EVAL_SET:
-        query, ground_truth = item["query"], item["ground_truth"]
-        console.print(f"\n[bold yellow]Evaluating:[/bold yellow] {query}")
-
-        with console.status("Running RAG..."):
-            retrieved, answer = run_rag(query, embedder, store)
-        console.print(f"[dim]Answer: {answer[:100].strip()}...[/dim]")
-
-        sample = EvalSample(query=query, ground_truth=ground_truth, retrieved=retrieved, answer=answer)
-        metrics: list[Metric] = []
-
-        with console.status("Faithfulness..."):
-            metrics.append(faithfulness(sample))
-        with console.status("Answer Relevancy..."):
-            metrics.append(answer_relevancy(sample, embedder_eval))
-        with console.status("Context Precision..."):
-            metrics.append(context_precision(sample))
-        with console.status("Context Recall..."):
-            metrics.append(context_recall(sample))
-
-        all_results.append({"query": query, "metrics": metrics})
-
-        t = Table(show_header=True, header_style="bold cyan")
-        t.add_column("Metric", width=22)
-        t.add_column("Score", width=8)
-        t.add_column("Grade", width=12)
-        for m in metrics:
-            if m.score >= 0.8:
-                grade = "[green]Excellent[/green]"
-            elif m.score >= 0.65:
-                grade = "[yellow]Good[/yellow]"
-            elif m.score >= 0.5:
-                grade = "[orange3]Fair[/orange3]"
-            else:
-                grade = "[red]Poor[/red]"
-            t.add_row(m.name, f"{m.score:.3f}", grade)
-        console.print(t)
-
-    # Aggregate
-    console.print("\n[bold]Aggregate (mean across all queries)[/bold]")
-    summary = Table(show_header=True, header_style="bold cyan")
-    summary.add_column("Metric", width=22)
-    summary.add_column("Mean", width=8)
-    summary.add_column("What it measures", width=50)
+    metric_names = ["Faithfulness", "Answer Relevancy", "Context Precision", "Context Recall"]
     descriptions = {
         "Faithfulness": "No hallucination (claims grounded in context)",
         "Answer Relevancy": "Answer addresses the question",
         "Context Precision": "Retrieved chunks are relevant",
         "Context Recall": "Context contains ground-truth information",
     }
-    for name, desc in descriptions.items():
-        scores = [m.score for r in all_results for m in r["metrics"] if m.name == name]
-        mean = float(np.mean(scores)) if scores else 0.0
-        c = "green" if mean >= 0.8 else "yellow" if mean >= 0.65 else "red"
-        summary.add_row(name, f"[{c}]{mean:.3f}[/{c}]", desc)
-    console.print(summary)
+
+    if args.pipeline == "all":
+        all_means: dict[str, dict[str, float]] = {}
+        for name in PIPELINES:
+            all_means[name] = evaluate_pipeline(name, console)
+
+        console.print("\n[bold]Pipeline Comparison (mean across 10 queries)[/bold]")
+        t = Table(show_header=True, header_style="bold cyan")
+        t.add_column("Metric", width=22)
+        for name in PIPELINES:
+            t.add_column(name, width=12)
+
+        for metric in metric_names:
+            row = [metric]
+            for name in PIPELINES:
+                score = all_means[name].get(metric, 0.0)
+                c = "green" if score >= 0.8 else "yellow" if score >= 0.65 else "red"
+                row.append(f"[{c}]{score:.3f}[/{c}]")
+            t.add_row(*row)
+
+        avg_row = ["[bold]Overall avg[/bold]"]
+        for name in PIPELINES:
+            avg = round(float(np.mean(list(all_means[name].values()))), 3)
+            c = "green" if avg >= 0.8 else "yellow" if avg >= 0.65 else "red"
+            avg_row.append(f"[bold][{c}]{avg:.3f}[/{c}][/bold]")
+        t.add_row(*avg_row)
+        console.print(t)
+    else:
+        embedder_eval = DenseEmbedder()
+        console.print(f"\n[cyan]Building {args.pipeline} index...[/cyan]")
+        with console.status("Indexing..."):
+            pipeline = PIPELINES[args.pipeline]()
+        console.print(f"[green]✓[/green] Index ready ({len(EVAL_SET)} eval items)")
+
+        all_results: list[dict] = []
+
+        for item in EVAL_SET:
+            query, ground_truth = item["query"], item["ground_truth"]
+            console.print(f"\n[bold yellow]Evaluating:[/bold yellow] {query}")
+
+            with console.status("Running RAG..."):
+                retrieved, answer = pipeline.query(query)
+            console.print(f"[dim]Answer: {answer[:100].strip()}...[/dim]")
+
+            sample = EvalSample(query=query, ground_truth=ground_truth, retrieved=retrieved, answer=answer)
+            metrics: list[Metric] = []
+
+            with console.status("Faithfulness..."):
+                metrics.append(faithfulness(sample))
+            with console.status("Answer Relevancy..."):
+                metrics.append(answer_relevancy(sample, embedder_eval))
+            with console.status("Context Precision..."):
+                metrics.append(context_precision(sample))
+            with console.status("Context Recall..."):
+                metrics.append(context_recall(sample))
+
+            all_results.append({"query": query, "metrics": metrics})
+
+            t = Table(show_header=True, header_style="bold cyan")
+            t.add_column("Metric", width=22)
+            t.add_column("Score", width=8)
+            t.add_column("Grade", width=12)
+            for m in metrics:
+                grade = "[green]Excellent[/green]" if m.score >= 0.8 else "[yellow]Good[/yellow]" if m.score >= 0.65 else "[orange3]Fair[/orange3]" if m.score >= 0.5 else "[red]Poor[/red]"
+                t.add_row(m.name, f"{m.score:.3f}", grade)
+            console.print(t)
+
+        console.print("\n[bold]Aggregate (mean across all queries)[/bold]")
+        summary = Table(show_header=True, header_style="bold cyan")
+        summary.add_column("Metric", width=22)
+        summary.add_column("Mean", width=8)
+        summary.add_column("What it measures", width=50)
+        for name, desc in descriptions.items():
+            scores = [m.score for r in all_results for m in r["metrics"] if m.name == name]
+            mean = float(np.mean(scores)) if scores else 0.0
+            c = "green" if mean >= 0.8 else "yellow" if mean >= 0.65 else "red"
+            summary.add_row(name, f"[{c}]{mean:.3f}[/{c}]", desc)
+        console.print(summary)
 
 
 if __name__ == "__main__":

@@ -17,10 +17,11 @@ demorag/
 ├── naive_rag/                # Baseline: embed → retrieve → generate
 ├── advanced_rag/             # HyDE, semantic chunking, parent-child, reranking
 ├── hybrid_rag/               # Dense + BM25 + RRF fusion + contextual retrieval
-├── crag/                     # Corrective RAG: evaluate → branch → web fallback
+├── crag/                     # Corrective RAG: evaluate → branch → real web search
 ├── agentic_rag/              # ReAct loop with multi-query decomposition
 ├── graph_rag/                # Knowledge graph + community detection
-└── rag_evaluation/           # RAGAS-style metrics: faithfulness, relevancy, precision
+├── rag_evaluation/           # RAGAS-style metrics: faithfulness, relevancy, precision
+└── compare.py                # ← Run all pipelines side-by-side on the same queries
 ```
 
 ---
@@ -46,13 +47,28 @@ RAG Evaluation  ◄──────────────────── 
 # 1. Install dependencies
 pip install -r requirements.txt
 
-# 2. Set your Anthropic API key
-export ANTHROPIC_API_KEY="sk-ant-..."
+# 2. Start Ollama (requires nomic-embed-text + qwen3.5:4b pulled)
+ollama pull nomic-embed-text
+ollama pull qwen3.5:4b
 
-# 3. Run any demo
+# 3. Run any individual demo
 python naive_rag/naive_rag.py
 python advanced_rag/advanced_rag.py
-# ... etc
+python hybrid_rag/hybrid_rag.py
+python crag/crag.py
+python agentic_rag/agentic_rag.py
+python graph_rag/graph_rag.py
+
+# 4. Compare all pipelines on the same queries (the interesting part)
+python compare.py                            # side-by-side answers
+python compare.py --query "How does BERT work?"  # custom question
+python compare.py --eval                     # full metric comparison
+
+# 5. Run the evaluation harness on a specific pipeline
+python rag_evaluation/evaluation.py --pipeline naive
+python rag_evaluation/evaluation.py --pipeline advanced
+python rag_evaluation/evaluation.py --pipeline hybrid
+python rag_evaluation/evaluation.py --pipeline all   # comparison table
 ```
 
 ---
